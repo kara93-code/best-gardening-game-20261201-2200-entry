@@ -43,4 +43,4 @@
 
 ## Receipt kirim metadata ke spesialis
 
-- submission_message_id: (diisi setelah chat.send_message — lihat laporan chat build)
+- Dikirim DULU sebagai pesan ke room Spesialis Game (dfec4917-a2a1-4b4b-8286-d2dff7520b4f) SEBELUM laporan lengkap ini ditulis — submission_message_id: **e4779047-f52a-4486-93b2-742c1c8fa496**.
