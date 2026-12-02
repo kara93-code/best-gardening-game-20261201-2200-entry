@@ -99,6 +99,8 @@ test('the full 28-day campaign ends with a grade and a real harvest', () => {
   assert.ok(garden.state.harvestedTotal >= 20, `harvested ${garden.state.harvestedTotal}, expected 20+`);
   assert.equal(garden.state.seasonGrades.length, 4, 'one grade per season');
   assert.ok(garden.state.earnedTotal > 0);
+  assert.ok(garden.state.seasonGrades.some((g) => g.grade === 'S+'), `season grades ${JSON.stringify(garden.state.seasonGrades)} include S+`);
+  assert.equal(garden.state.finalGrade, 'S+', 'near-optimal autopilot earns S+ overall');
 });
 
 test('the same seed gives the same campaign', () => {
@@ -165,16 +167,36 @@ test('the season projection reads days left, pace and a landing number', () => {
   assert.equal(before.daysLeft, 7);
   assert.equal(before.unit, 'crops');
   assert.equal(before.target, 16, 'spring goal is 16 crops');
+  assert.equal(before.projected, 0, 'nothing planted on day 1, nothing coming');
   for (let day = 0; day < 3; day += 1) tendDay(garden);
   const mid = garden.projection();
   assert.equal(mid.daysLeft, 4, `day 4 of spring: ${mid.daysLeft} days left`);
-  assert.ok(mid.projected >= 0);
+  assert.ok(mid.projected >= 8, `day 4 spring projection ${mid.projected} — planted beds ripening by day 7`);
   // Autumn projects pumpkins (the binding counter), not the harvest count.
   const autumnGarden = freshGarden();
   for (let day = 0; day < 17; day += 1) tendDay(autumnGarden);
   const autumnProj = autumnGarden.projection();
   assert.equal(autumnProj.unit, 'pumpkins');
   assert.equal(autumnProj.target, 4);
+  assert.ok(autumnProj.projected >= 2, `day 18 autumn projection ${autumnProj.projected} pumpkins`);
+});
+
+test('grades separate the exceptional from the good: S+ above the goal, S at it', () => {
+  const overachiever = freshGarden();
+  overachiever.state.day = 7;
+  overachiever.state.seasonHarvest = 24;
+  overachiever.endDay();
+  assert.equal(overachiever.state.seasonGrades[0].grade, 'S+', '24 of 16 crops is S+');
+  const onTarget = freshGarden();
+  onTarget.state.day = 7;
+  onTarget.state.seasonHarvest = 16;
+  onTarget.endDay();
+  assert.equal(onTarget.state.seasonGrades[0].grade, 'S', '16 of 16 crops is S');
+  const struggler = freshGarden();
+  struggler.state.day = 7;
+  struggler.state.seasonHarvest = 8;
+  struggler.endDay();
+  assert.equal(struggler.state.seasonGrades[0].grade, 'B', '8 of 16 crops is B');
 });
 
 test('R2 economy: no season goal finishes in the first half of its season', () => {

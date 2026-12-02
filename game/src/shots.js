@@ -91,7 +91,10 @@ export function stageShot(name, garden) {
   const waves = [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11]];
   for (let wave = 0; wave < waves.length; wave += 1) {
     for (const bedIndex of waves[wave]) {
-      const crop = spring[bedIndex % spring.length];
+      // Bed 11 takes a radish, not a second strawberry: with 14 coins left
+      // the 16-coin strawberry is unaffordable, and the cover shows all 12
+      // beds planted — a radish is exactly what a player with 14 coins buys.
+      const crop = bedIndex === 11 ? spring[0] : spring[bedIndex % spring.length];
       state.selectedCrop = crop.id;
       if ((state.seeds[crop.id] ?? 0) <= 0) garden.buySeed(crop.id);
       state.tool = 'trowel';

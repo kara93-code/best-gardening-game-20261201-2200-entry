@@ -26,13 +26,14 @@ export function seasonOf(day) {
 }
 
 function gradeFor(ratio) {
+  if (ratio >= 1.5) return 'S+';
   if (ratio >= 1) return 'S';
   if (ratio >= 0.75) return 'A';
   if (ratio >= 0.5) return 'B';
   return 'C';
 }
 
-const GRADE_POINTS = { S: 4, A: 3, B: 2, C: 1 };
+const GRADE_POINTS = { 'S+': 5, S: 4, A: 3, B: 2, C: 1 };
 
 export function createGarden(random) {
   const state = {
@@ -270,23 +271,40 @@ export function createGarden(random) {
     return { text: season.goal, done: state.seasonEarned >= season.goalCoins, ratio: state.seasonEarned / season.goalCoins };
   }
 
-  /** How the season is going: days left, today's pace, and where that pace
-   *  lands by the season's last day — the tension the HUD shows. */
+  /** How the season is going: days left, the pace the planted beds sustain,
+   *  and where that pace lands by the season's last day — the tension the HUD
+   *  shows. The landing number counts what is already banked plus every crop
+   *  now growing that will ripen before the season ends (watered daily), so
+   *  it reads from day one instead of waiting for the first harvest. */
   function projection() {
     const season = seasonOf(state.day);
     const elapsed = (state.day - 1) % SEASON_DAYS;
     const daysLeft = SEASON_DAYS - elapsed;
+    const seasonStartDay = Math.floor((state.day - 1) / SEASON_DAYS) * SEASON_DAYS + 1;
+    const seasonEndDay = seasonStartDay + SEASON_DAYS - 1;
+    const ripeAt = (STAGES - 1) / STAGES;
+    let ripening = 0;
+    for (const bed of state.beds) {
+      if (bed.crop === null || bed.wilted) continue;
+      const crop = CROP_BY_ID[bed.crop];
+      const rate = crop.season === season.id ? 1.5 : 0.5;
+      const remaining = ripeAt - bed.progress;
+      const daysToRipe = remaining <= 0 ? 0 : Math.ceil(remaining / (rate / crop.days));
+      if (state.day + daysToRipe > seasonEndDay) continue;
+      if (season.goalCoins > 0) ripening += state.market[crop.id] ?? crop.price;
+      else if (season.goalPumpkins > 0) { if (crop.id === 'pumpkin') ripening += 1; }
+      else ripening += 1;
+    }
     if (season.goalCoins > 0) {
-      const pace = state.seasonEarned / Math.max(1, elapsed);
-      return { daysLeft, pace, projected: Math.round(state.seasonEarned + pace * daysLeft), unit: 'coins', target: season.goalCoins };
+      const projected = state.seasonEarned + ripening;
+      return { daysLeft, pace: projected / SEASON_DAYS, projected, unit: 'coins', target: season.goalCoins };
     }
     if (season.goalPumpkins > 0) {
-      // Pumpkins are the binding counter — project them, not the harvest count.
-      const pace = state.seasonPumpkins / Math.max(1, elapsed);
-      return { daysLeft, pace, projected: Math.round(state.seasonPumpkins + pace * daysLeft), unit: 'pumpkins', target: season.goalPumpkins };
+      const projected = state.seasonPumpkins + ripening;
+      return { daysLeft, pace: projected / SEASON_DAYS, projected, unit: 'pumpkins', target: season.goalPumpkins };
     }
-    const pace = state.seasonHarvest / Math.max(1, elapsed);
-    return { daysLeft, pace, projected: Math.round(state.seasonHarvest + pace * daysLeft), unit: 'crops', target: season.goalCrops };
+    const projected = state.seasonHarvest + ripening;
+    return { daysLeft, pace: projected / SEASON_DAYS, projected, unit: 'crops', target: season.goalCrops };
   }
 
   function endDay() {
@@ -338,7 +356,7 @@ export function createGarden(random) {
       state.over = true;
       const points = state.seasonGrades.map((g) => GRADE_POINTS[g.grade] ?? 1);
       const mean = points.length > 0 ? points.reduce((a, b) => a + b, 0) / points.length : 1;
-      state.finalGrade = mean >= 3.5 ? 'S' : mean >= 2.5 ? 'A' : mean >= 1.5 ? 'B' : 'C';
+      state.finalGrade = mean >= 4.5 ? 'S+' : mean >= 3.5 ? 'S' : mean >= 2.5 ? 'A' : mean >= 1.5 ? 'B' : 'C';
       events |= EVENT_OVER;
       return events;
     }
