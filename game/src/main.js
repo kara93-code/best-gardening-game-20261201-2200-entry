@@ -10,7 +10,7 @@ import { BEST_KEY, DAY_SECONDS, STEP } from './config.js';
 import { createRandom } from './random.js';
 import { createGarden, EVENT_FEAT, EVENT_OVER, EVENT_SEASON, EVENT_WILT } from './garden.js';
 import {
-  ACTION_BUY_CAN, ACTION_BUY_COMPOST, ACTION_CONFIRM, ACTION_END_DAY,
+  ACTION_BUY_CAN, ACTION_BUY_COMPOST, ACTION_BUY_SEED, ACTION_CONFIRM, ACTION_END_DAY,
   ACTION_PAUSE, ACTION_SEED_NEXT, ACTION_SEED_PREV, ACTION_TOOL_1,
   ACTION_TOOL_2, ACTION_TOOL_3, ACTION_USE, createInput,
 } from './input.js';
@@ -115,6 +115,7 @@ function runGame() {
     if (actions & ACTION_SEED_PREV) garden.cycleSeed(-1);
     if (actions & ACTION_BUY_CAN) garden.buyCan(garden.state.canLevel + 1);
     if (actions & ACTION_BUY_COMPOST) garden.buyCompost();
+    if (actions & ACTION_BUY_SEED) garden.buySeed(garden.state.selectedCrop);
     if (screen === SCREEN_TITLE || screen === SCREEN_OVER) {
       if (actions & ACTION_CONFIRM) startGame();
       return;

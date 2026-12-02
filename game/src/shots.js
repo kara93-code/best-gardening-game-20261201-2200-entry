@@ -12,8 +12,11 @@ import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 function tendDay(garden, skipWater, noShop) {
   const state = garden.state;
   const season = seasonOf(state.day);
-  const picks = CROPS.filter((c) => c.season === season.id);
-  let pick = 0;
+  // Season crops first (fast), then off-season (slow but premium) — buy what is in stock.
+  const candidates = [
+    ...CROPS.filter((c) => c.season === season.id),
+    ...CROPS.filter((c) => c.season !== season.id).sort((a, b) => a.seed - b.seed),
+  ];
   for (let i = 0; i < state.beds.length; i += 1) {
     const bed = state.beds[i];
     if (bed.crop !== null && bed.stage === STAGES - 1) {
@@ -23,7 +26,8 @@ function tendDay(garden, skipWater, noShop) {
   }
   for (let i = 0; i < state.beds.length; i += 1) {
     if (state.beds[i].crop !== null) continue;
-    const crop = picks[pick++ % picks.length];
+    const crop = candidates.find((c) => (state.seeds[c.id] ?? 0) > 0 || ((state.stock[c.id] ?? 0) > 0 && state.coins >= c.seed));
+    if (!crop) continue;
     state.selectedCrop = crop.id;
     if ((state.seeds[crop.id] ?? 0) <= 0) garden.buySeed(crop.id);
     state.tool = 'trowel';

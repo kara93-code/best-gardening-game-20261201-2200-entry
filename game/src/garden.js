@@ -7,8 +7,9 @@
 // wilted crop says exactly why it wilted and how to fix it.
 import {
   BEDS, CANS, COMPOST_COST, COMPOST_SOIL, CROPS, CROP_BY_ID, DAY_SECONDS,
-  DRY_DAYS_TO_WILT, FEATS, SEASONS, SEASON_DAYS, SOIL_DRAIN, SOIL_NEED,
-  STAGES, START_COINS, TOTAL_DAYS, WATER_DRAIN, WATER_NEED,
+  DRY_DAYS_TO_WILT, FEATS, SEASONS, SEASON_DAYS, SELL_IN_SEASON,
+  SELL_OFF_SEASON, SOIL_DRAIN, SOIL_NEED, STAGES, START_COINS,
+  STOCK_IN_SEASON, STOCK_OFF_SEASON, TOTAL_DAYS, WATER_DRAIN, WATER_NEED,
 } from './config.js';
 
 export const EVENT_DAY = 1;
@@ -38,7 +39,7 @@ export function createGarden(random) {
     day: 1, dayTime: 0, coins: START_COINS,
     seeds: {}, harvest: {}, beds: [],
     bedIndex: 0, tool: 'trowel', selectedCrop: 'radish', canLevel: 0,
-    market: {}, feats: {}, featLog: [], wiltLog: [],
+    market: {}, stock: {}, feats: {}, featLog: [], wiltLog: [],
     harvestedTotal: 0, earnedTotal: 0, earnedToday: 0,
     seasonHarvest: 0, seasonEarned: 0, seasonPumpkins: 0,
     seasonGrades: [], seasonReport: null, over: false, finalGrade: null,
@@ -54,7 +55,9 @@ export function createGarden(random) {
     for (const crop of CROPS) {
       const inSeason = crop.season === season.id;
       const jitter = 0.8 + random() * 0.4;
-      state.market[crop.id] = Math.max(1, Math.round(crop.price * jitter * (inSeason ? 2 : 1)));
+      // In-season is plentiful and cheap; off-season is scarce and pays 1.5x.
+      state.market[crop.id] = Math.max(1, Math.round(crop.price * jitter * (inSeason ? SELL_IN_SEASON : SELL_OFF_SEASON)));
+      state.stock[crop.id] = inSeason ? STOCK_IN_SEASON : STOCK_OFF_SEASON;
     }
   }
 
@@ -71,6 +74,7 @@ export function createGarden(random) {
     state.selectedCrop = 'radish';
     state.canLevel = 0;
     state.market = {};
+    state.stock = {};
     state.feats = {};
     state.featLog = [];
     state.wiltLog = [];
@@ -216,13 +220,18 @@ export function createGarden(random) {
 
   function buySeed(cropId) {
     const crop = CROP_BY_ID[cropId];
+    if ((state.stock[cropId] ?? 0) <= 0) {
+      say(`${crop.name} seeds are sold out today — Bram’s stall restocks tomorrow.`);
+      return false;
+    }
     if (state.coins < crop.seed) {
       say(`Not enough coins for ${crop.name} seeds (${crop.seed} coins).`);
       return false;
     }
     state.coins -= crop.seed;
+    state.stock[cropId] -= 1;
     state.seeds[cropId] = (state.seeds[cropId] ?? 0) + 1;
-    say(`Bought 1 ${crop.name} seed for ${crop.seed} coins.`);
+    say(`Bought 1 ${crop.name} seed for ${crop.seed} coins — ${state.stock[cropId]} left today.`);
     return true;
   }
 
@@ -261,6 +270,25 @@ export function createGarden(random) {
     return { text: season.goal, done: state.seasonEarned >= season.goalCoins, ratio: state.seasonEarned / season.goalCoins };
   }
 
+  /** How the season is going: days left, today's pace, and where that pace
+   *  lands by the season's last day — the tension the HUD shows. */
+  function projection() {
+    const season = seasonOf(state.day);
+    const elapsed = (state.day - 1) % SEASON_DAYS;
+    const daysLeft = SEASON_DAYS - elapsed;
+    if (season.goalCoins > 0) {
+      const pace = state.seasonEarned / Math.max(1, elapsed);
+      return { daysLeft, pace, projected: Math.round(state.seasonEarned + pace * daysLeft), unit: 'coins', target: season.goalCoins };
+    }
+    if (season.goalPumpkins > 0) {
+      // Pumpkins are the binding counter — project them, not the harvest count.
+      const pace = state.seasonPumpkins / Math.max(1, elapsed);
+      return { daysLeft, pace, projected: Math.round(state.seasonPumpkins + pace * daysLeft), unit: 'pumpkins', target: season.goalPumpkins };
+    }
+    const pace = state.seasonHarvest / Math.max(1, elapsed);
+    return { daysLeft, pace, projected: Math.round(state.seasonHarvest + pace * daysLeft), unit: 'crops', target: season.goalCrops };
+  }
+
   function endDay() {
     if (state.over) return 0;
     let events = EVENT_DAY;
@@ -286,7 +314,7 @@ export function createGarden(random) {
       }
       bed.dryDays = 0;
       if (bed.soil < SOIL_NEED) continue;
-      const rate = crop.season === season.id ? 2 : 0.5;
+      const rate = crop.season === season.id ? 1.5 : 0.5;
       bed.progress = Math.min(1, bed.progress + rate / crop.days);
       bed.stage = Math.min(STAGES - 1, Math.floor(bed.progress * STAGES));
     }
@@ -329,6 +357,6 @@ export function createGarden(random) {
   reset();
   return {
     state, reset, tick, endDay, useTool, plantBed, waterBed, harvestBed,
-    moveSelection, cycleSeed, buySeed, buyCan, buyCompost, seasonGoal,
+    moveSelection, cycleSeed, buySeed, buyCan, buyCompost, seasonGoal, projection,
   };
 }

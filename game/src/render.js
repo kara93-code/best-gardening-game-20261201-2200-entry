@@ -5,7 +5,7 @@
 // exactly when the rules say it wilted. The right panel is the season calendar,
 // the goal, the market and the feats; the bottom bar is seeds, tools and the
 // harvest. No emoji: every icon is a drawn shape.
-import { BEDS, CANS, CROPS, CROP_BY_ID, DAY_SECONDS, FIELD, FONT, PALETTE, SEASONS, STAGES, TOTAL_DAYS } from './config.js';
+import { BEDS, CANS, COMPOST_COST, CROPS, CROP_BY_ID, DAY_SECONDS, FIELD, FONT, PALETTE, SEASON_DAYS, SEASONS, STAGES, TOTAL_DAYS } from './config.js';
 import { seasonOf } from './garden.js';
 
 export const SCREEN_TITLE = 'title';
@@ -405,13 +405,19 @@ export function createRenderer(canvas) {
     context.fillRect(PANEL.x + 16, y, Math.round((PANEL.w - 32) * Math.min(1, goal.ratio)), 10);
     text(goal.done ? 'GOAL DONE' : `${Math.round(goal.ratio * 100)}%`, PANEL.x + PANEL.w - 16, y - 6, 12, goal.done ? PALETTE.green : PALETTE.text, 'right', true);
     y += 34;
-    text('BRAM’S MARKET — prices today (season crops ×2)', PANEL.x + 16, y, 13, PALETTE.text, 'left', true);
+    const proj = projectionOf(state);
+    const paceText = proj.pace % 1 === 0 ? String(proj.pace) : proj.pace.toFixed(1);
+    text(`${proj.daysLeft} DAYS LEFT · PACE ${paceText}/day · PROJ ~${proj.projected}/${proj.target} ${proj.unit}`, PANEL.x + 16, y, 12, PALETTE.muted, 'left');
+    y += 20;
+    text('BRAM’S MARKET — G buys seed', PANEL.x + 16, y, 13, PALETTE.text, 'left', true);
     y += 22;
     const marketCrops = CROPS.filter((c) => c.season === season.id).concat(CROPS.filter((c) => c.season !== season.id).slice(0, 3));
     for (const crop of marketCrops) {
       const inSeason = crop.season === season.id;
+      const stock = state.stock?.[crop.id] ?? 0;
       text(crop.name, PANEL.x + 16, y, 13, PALETTE.text, 'left');
-      text(`${state.market[crop.id] ?? crop.price}c${inSeason ? ' ×2' : ''}`, PANEL.x + PANEL.w - 16, y, 13, inSeason ? PALETTE.gold : PALETTE.muted, 'right', true);
+      const stockText = stock > 0 ? `${stock} left` : 'SOLD OUT';
+      text(`${state.market[crop.id] ?? crop.price}c ${inSeason ? '×1' : '×1.5'} · ${stockText}`, PANEL.x + PANEL.w - 16, y, 13, stock > 0 ? (inSeason ? PALETTE.gold : PALETTE.muted) : PALETTE.red, 'right', true);
       y += 20;
     }
     y += 8;
@@ -429,7 +435,7 @@ export function createRenderer(canvas) {
     roundRect(BOTTOM.x, BOTTOM.y, BOTTOM.w, BOTTOM.h, 10);
     context.stroke();
     let y = BOTTOM.y + 24;
-    text('SEED INVENTORY — Q/E cycle, 1/2/3 tools', BOTTOM.x + 16, y, 13, PALETTE.text, 'left', true);
+    text('SEED INVENTORY — Q/E cycle, G buy seed at Bram’s stall', BOTTOM.x + 16, y, 13, PALETTE.text, 'left', true);
     const harvestNames = Object.entries(state.harvest).map(([id, n]) => `${CROP_BY_ID[id].short} ${n}`).join(' · ');
     const harvestText = harvestNames.length > 60
       ? `HARVEST: ${state.harvestedTotal} crops · ${Object.keys(state.harvest).length} kinds`
@@ -451,14 +457,14 @@ export function createRenderer(canvas) {
         context.stroke();
       }
       text(`${crop.short} ${count}`, x + 41, y + 20, 11, count > 0 ? PALETTE.text : PALETTE.muted, 'center', true);
-      if (inSeason) text('×2', x + 74, y + 11, 9, PALETTE.gold, 'right', true);
+      if (inSeason) text('×1.5', x + 74, y + 11, 9, PALETTE.gold, 'right', true);
       x += 90;
     }
     y += 44;
     text(`TOOLS: [1] TROWEL · plant  [2] CAN · water  [3] BASKET · harvest — now: ${state.tool.toUpperCase()}`, BOTTOM.x + 16, y, 13, PALETTE.text, 'left');
     const nextCan = CANS[state.canLevel + 1];
     text(nextCan ? `[B] buy ${nextCan.name} ${nextCan.cost}c` : `${CANS[state.canLevel].name} owned — best can`, BOTTOM.x + 660, y, 13, PALETTE.text, 'left');
-    text('[C] compost 12c (+30 soil)', BOTTOM.x + 980, y, 13, PALETTE.text, 'left');
+    text(`[C] compost ${COMPOST_COST}c (+30 soil)`, BOTTOM.x + 980, y, 13, PALETTE.text, 'left');
     y += 24;
     const latest = state.log[state.log.length - 1] ?? '';
     text(latest, BOTTOM.x + 16, y, 13, PALETTE.muted, 'left');
@@ -532,6 +538,7 @@ export function createRenderer(canvas) {
       drawPanel('MORROW’S TERRACE', [
         '4 seasons · 12 crops · 3 cans · 1 harvest moon',
         'Plant in season, water daily, sell at Bram’s stall.',
+        'G buys the selected seed — Bram’s stock is limited daily.',
         'A dry bed wilts in 2 days — the garden tells you why.',
         best > 0 ? `Best harvest: ${best} crops` : 'Wren’s first spring starts now.',
       ], 'Press Space or click to start', PALETTE.gold);
@@ -572,6 +579,23 @@ export function createRenderer(canvas) {
       return { text: season.goal, done: state.seasonHarvest >= season.goalCrops, ratio: state.seasonHarvest / season.goalCrops };
     }
     return { text: season.goal, done: state.seasonEarned >= season.goalCoins, ratio: state.seasonEarned / season.goalCoins };
+  }
+
+  // Same mirror as seasonGoalOf: the season projection the HUD shows.
+  function projectionOf(state) {
+    const season = seasonOf(state.day);
+    const elapsed = (state.day - 1) % SEASON_DAYS;
+    const daysLeft = SEASON_DAYS - elapsed;
+    if (season.goalCoins > 0) {
+      const pace = state.seasonEarned / Math.max(1, elapsed);
+      return { daysLeft, pace, projected: Math.round(state.seasonEarned + pace * daysLeft), unit: 'coins', target: season.goalCoins };
+    }
+    if (season.goalPumpkins > 0) {
+      const pace = state.seasonPumpkins / Math.max(1, elapsed);
+      return { daysLeft, pace, projected: Math.round(state.seasonPumpkins + pace * daysLeft), unit: 'pumpkins', target: season.goalPumpkins };
+    }
+    const pace = state.seasonHarvest / Math.max(1, elapsed);
+    return { daysLeft, pace, projected: Math.round(state.seasonHarvest + pace * daysLeft), unit: 'crops', target: season.goalCrops };
   }
 
   resize();

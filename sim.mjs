@@ -14,8 +14,12 @@ function freshGarden(seed = 7) {
 /** The same tended-day autopilot the screenshot scenes use. */
 function tendDay(garden) {
   const state = garden.state;
-  const seasonCrops = CROPS.filter((c) => c.season === ({ spring: 'spring', summer: 'summer', autumn: 'autumn', winter: 'winter' })[state.day <= 7 ? 'spring' : state.day <= 14 ? 'summer' : state.day <= 21 ? 'autumn' : 'winter']);
-  let pick = 0;
+  const seasonId = state.day <= 7 ? 'spring' : state.day <= 14 ? 'summer' : state.day <= 21 ? 'autumn' : 'winter';
+  // Season crops first (fast), then off-season (slow but premium) — buy what is in stock.
+  const candidates = [
+    ...CROPS.filter((c) => c.season === seasonId),
+    ...CROPS.filter((c) => c.season !== seasonId).sort((a, b) => a.seed - b.seed),
+  ];
   for (let i = 0; i < 12; i += 1) {
     const bed = state.beds[i];
     if (bed.crop !== null && bed.stage === STAGES - 1) {
@@ -25,7 +29,8 @@ function tendDay(garden) {
   }
   for (let i = 0; i < 12; i += 1) {
     if (state.beds[i].crop !== null) continue;
-    const crop = seasonCrops[pick++ % seasonCrops.length];
+    const crop = candidates.find((c) => (state.seeds[c.id] ?? 0) > 0 || ((state.stock[c.id] ?? 0) > 0 && state.coins >= c.seed));
+    if (!crop) continue;
     state.selectedCrop = crop.id;
     if ((state.seeds[crop.id] ?? 0) <= 0) garden.buySeed(crop.id);
     state.tool = 'trowel';
@@ -34,6 +39,7 @@ function tendDay(garden) {
   state.tool = 'can';
   for (let i = 0; i < 12; i += 1) if (state.beds[i].crop !== null) garden.useTool(i);
   if (state.coins >= 40 && state.canLevel === 0) garden.buyCan(1);
+  if (state.coins >= 90 && state.canLevel === 1) garden.buyCan(2);
   garden.endDay();
 }
 
@@ -49,7 +55,9 @@ test('plant, water, grow and harvest: a spring radish ripens and sells', () => {
   garden.useTool(0);
   assert.ok(state.beds[0].water >= 30);
   garden.endDay();
-  assert.equal(state.beds[0].stage, STAGES - 1, 'in-season radish is ripe after one watered day');
+  assert.equal(state.beds[0].stage, 3, 'in-season radish is budding after one watered day (1.5x growth)');
+  garden.endDay();
+  assert.equal(state.beds[0].stage, STAGES - 1, 'in-season radish is ripe after two watered days');
   const coinsBefore = state.coins;
   state.tool = 'basket';
   garden.useTool(0);
@@ -119,9 +127,71 @@ test('every screenshot scene stages without throwing and shows beds growing', ()
 test('season goals differ: spring counts harvests, summer counts coins', () => {
   const garden = freshGarden();
   const springGoal = garden.seasonGoal();
-  assert.match(springGoal.text, /Harvest 6 crops/);
+  assert.match(springGoal.text, /Harvest 16 crops/);
   for (let day = 0; day < 7; day += 1) tendDay(garden);
   assert.equal(garden.state.day, 8);
   const summerGoal = garden.seasonGoal();
-  assert.match(summerGoal.text, /Earn 120 coins/);
+  assert.match(summerGoal.text, /Earn 260 coins/);
+});
+
+test('market stock is limited per day and restocks tomorrow', () => {
+  const garden = freshGarden();
+  const state = garden.state;
+  assert.equal(state.stock.radish, 2, 'in-season radish stock is 2');
+  assert.equal(state.stock.carrot, 1, 'off-season carrot stock is 1');
+  state.coins = 100;
+  assert.equal(garden.buySeed('radish'), true);
+  assert.equal(garden.buySeed('radish'), true);
+  assert.equal(state.stock.radish, 0);
+  assert.equal(garden.buySeed('radish'), false, 'third radish today is sold out');
+  garden.endDay();
+  assert.equal(state.stock.radish, 2, 'stock resets the next day');
+});
+
+test('off-season crops pay a premium, in-season crops pay less', () => {
+  const garden = freshGarden();
+  const state = garden.state;
+  // Spring: radish in-season (×1), carrot off-season (×1.5), jitter 0.8–1.2, rounded.
+  const radishRatio = state.market.radish / 8;
+  const carrotRatio = state.market.carrot / 12;
+  assert.ok(radishRatio >= 0.7 && radishRatio <= 1.3, `radish sells ×${radishRatio.toFixed(2)}`);
+  assert.ok(carrotRatio >= 1.1 && carrotRatio <= 1.9, `carrot sells ×${carrotRatio.toFixed(2)}`);
+});
+
+test('the season projection reads days left, pace and a landing number', () => {
+  const garden = freshGarden();
+  const state = garden.state;
+  const before = garden.projection();
+  assert.equal(before.daysLeft, 7);
+  assert.equal(before.unit, 'crops');
+  assert.equal(before.target, 16, 'spring goal is 16 crops');
+  for (let day = 0; day < 3; day += 1) tendDay(garden);
+  const mid = garden.projection();
+  assert.equal(mid.daysLeft, 4, `day 4 of spring: ${mid.daysLeft} days left`);
+  assert.ok(mid.projected >= 0);
+  // Autumn projects pumpkins (the binding counter), not the harvest count.
+  const autumnGarden = freshGarden();
+  for (let day = 0; day < 17; day += 1) tendDay(autumnGarden);
+  const autumnProj = autumnGarden.projection();
+  assert.equal(autumnProj.unit, 'pumpkins');
+  assert.equal(autumnProj.target, 4);
+});
+
+test('R2 economy: no season goal finishes in the first half of its season', () => {
+  const garden = freshGarden();
+  const firstDone = {};
+  for (let day = 1; day <= 28 && !garden.state.over; day += 1) {
+    tendDay(garden);
+    const seasonId = garden.state.day <= 7 ? 'spring' : garden.state.day <= 14 ? 'summer' : garden.state.day <= 21 ? 'autumn' : 'winter';
+    const dayInSeason = ((day - 1) % 7) + 1;
+    if (garden.seasonGoal().done && firstDone[seasonId] === undefined) {
+      firstDone[seasonId] = dayInSeason;
+    }
+  }
+  for (const season of ['spring', 'summer', 'autumn', 'winter']) {
+    const doneDay = firstDone[season];
+    assert.ok(doneDay === undefined || doneDay >= 4, `${season} goal finished on day ${doneDay} of the season — too early`);
+  }
+  // And the campaign is far leaner than R1's 3,364 coins with all-S grades.
+  assert.ok(garden.state.earnedTotal < 2000, `earned ${garden.state.earnedTotal}, expected under 2,000`);
 });

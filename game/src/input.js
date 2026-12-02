@@ -15,6 +15,7 @@ export const ACTION_TOOL_2 = 128;
 export const ACTION_TOOL_3 = 256;
 export const ACTION_BUY_CAN = 512;
 export const ACTION_BUY_COMPOST = 1024;
+export const ACTION_BUY_SEED = 2048;
 
 const LEFT = new Set(['ArrowLeft', 'KeyA']);
 const RIGHT = new Set(['ArrowRight', 'KeyD']);
@@ -57,6 +58,8 @@ export function createInput(target) {
       if (!event.repeat) actions |= ACTION_BUY_CAN;
     } else if (event.code === 'KeyC') {
       if (!event.repeat) actions |= ACTION_BUY_COMPOST;
+    } else if (event.code === 'KeyG') {
+      if (!event.repeat) actions |= ACTION_BUY_SEED;
     } else return;
     event.preventDefault();
   });
